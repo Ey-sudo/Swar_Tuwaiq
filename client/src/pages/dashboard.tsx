@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { 
   Activity, 
   Heart, 
@@ -15,7 +15,8 @@ import {
   Siren,
   Ambulance,
   ShieldCheck,
-  Zap
+  Zap,
+  MousePointerClick
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -151,6 +152,152 @@ const VitalsChart = ({ data, color }: { data: any[], color: string }) => (
   </div>
 );
 
+const BraceletSimulator = ({ onSOS, active }: { onSOS: () => void, active: boolean }) => {
+  const [progress, setProgress] = useState(0);
+  const [isPressing, setIsPressing] = useState(false);
+  const intervalRef = useRef<NodeJS.Timeout | null>(null);
+
+  const startPress = () => {
+    if (active) return; // Already active, no need to press again
+    setIsPressing(true);
+    setProgress(0);
+    
+    // Clear any existing interval just in case
+    if (intervalRef.current) clearInterval(intervalRef.current);
+
+    intervalRef.current = setInterval(() => {
+      setProgress((prev) => {
+        if (prev >= 100) {
+          if (intervalRef.current) clearInterval(intervalRef.current);
+          onSOS(); // Trigger SOS
+          setIsPressing(false); // Reset press state
+          return 100;
+        }
+        return prev + 4; // Increments to reach 100 in ~3 seconds (4% every 120ms * 25 steps = 3000ms = 3s)
+      });
+    }, 120);
+  };
+
+  const endPress = () => {
+    if (active) return;
+    setIsPressing(false);
+    setProgress(0);
+    if (intervalRef.current) {
+      clearInterval(intervalRef.current);
+      intervalRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      if (intervalRef.current) clearInterval(intervalRef.current);
+    };
+  }, []);
+
+  return (
+    <div className="w-full py-12 flex flex-col items-center justify-center bg-zinc-900/30 rounded-2xl border border-zinc-800/50 mb-10 relative overflow-hidden group">
+      
+      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-zinc-800/20 via-transparent to-transparent opacity-50" />
+      
+      <h2 className="relative z-10 text-xl font-display mb-10 text-zinc-400 flex items-center gap-2">
+        <Radio className="h-5 w-5" />
+        محاكاة الجهاز الميداني (منظور رجل الأمن)
+      </h2>
+
+      {/* Watch Container */}
+      <div className="relative z-10 transform scale-110 transition-transform duration-500 hover:scale-115">
+        
+        {/* Strap Top */}
+        <div className="absolute -top-16 left-1/2 -translate-x-1/2 w-32 h-24 bg-[#4a5d3f] rounded-t-[40px] shadow-inner -z-10" />
+        
+        {/* Strap Bottom */}
+        <div className="absolute -bottom-16 left-1/2 -translate-x-1/2 w-32 h-24 bg-[#4a5d3f] rounded-b-[40px] shadow-inner -z-10" />
+
+        {/* Watch Body */}
+        <div className="w-[180px] h-[220px] bg-[#5e6e48] rounded-[36px] p-4 shadow-[0_20px_60px_-10px_rgba(0,0,0,0.8)] relative flex flex-col items-center justify-center border-b-4 border-black/20">
+          
+          {/* Highlight/Reflection */}
+          <div className="absolute top-4 left-4 right-4 h-1/3 bg-gradient-to-b from-white/10 to-transparent rounded-t-[24px] pointer-events-none" />
+
+          {/* Screen */}
+          <div className={`w-full h-full bg-black rounded-[24px] overflow-hidden relative border-4 border-black/30 shadow-inner flex flex-col items-center justify-center transition-colors duration-300 ${active ? "animate-pulse border-red-900/50" : ""}`}>
+            
+            {/* Screen Content - Active SOS */}
+            {active ? (
+              <div className="absolute inset-0 bg-red-600 flex flex-col items-center justify-center animate-pulse">
+                <ShieldAlert className="h-12 w-12 text-white mb-2" />
+                <span className="text-2xl font-black text-white tracking-tighter">SOS</span>
+                <span className="text-xs font-bold text-white/80 mt-1">SENT</span>
+              </div>
+            ) : isPressing ? (
+              /* Screen Content - Pressing */
+              <div className="absolute inset-0 bg-zinc-900 flex flex-col items-center justify-center z-20">
+                 <div className="w-20 h-20 relative flex items-center justify-center">
+                    <svg className="w-full h-full transform -rotate-90">
+                      <circle cx="40" cy="40" r="36" fill="transparent" stroke="#333" strokeWidth="8" />
+                      <circle 
+                        cx="40" cy="40" r="36" 
+                        fill="transparent" 
+                        stroke="#ef4444" 
+                        strokeWidth="8" 
+                        strokeDasharray="226" 
+                        strokeDashoffset={226 - (226 * progress) / 100}
+                        strokeLinecap="round"
+                      />
+                    </svg>
+                    <span className="absolute text-xl font-bold text-red-500">{Math.ceil((100 - progress) / 33)}s</span>
+                 </div>
+                 <span className="text-xs font-bold text-red-500 mt-2 animate-pulse">HOLD SOS</span>
+              </div>
+            ) : (
+              /* Screen Content - Normal */
+              <>
+                <div className="absolute inset-0 bg-emerald-900/10" />
+                <div className="relative z-10 flex flex-col items-center space-y-2">
+                  <div className="text-5xl font-mono font-bold text-white tracking-widest drop-shadow-[0_0_10px_rgba(255,255,255,0.3)]">
+                    10:42
+                  </div>
+                  <div className="flex items-center gap-4 text-xs font-mono text-zinc-400 mt-2">
+                     <div className="flex items-center gap-1">
+                        <Heart className="h-3 w-3 text-rose-500 animate-pulse" />
+                        <span>75</span>
+                     </div>
+                     <div className="flex items-center gap-1">
+                        <Activity className="h-3 w-3 text-emerald-500" />
+                        <span>NORMAL</span>
+                     </div>
+                  </div>
+                </div>
+              </>
+            )}
+            
+          </div>
+
+          {/* SOS Button */}
+          <button 
+            onMouseDown={startPress}
+            onMouseUp={endPress}
+            onMouseLeave={endPress}
+            onTouchStart={startPress}
+            onTouchEnd={endPress}
+            className={`absolute -right-3 top-1/2 -translate-y-1/2 w-6 h-24 bg-[#e85d34] rounded-r-lg shadow-lg border-l border-black/20 flex items-center justify-center transition-all cursor-pointer ${isPressing ? 'scale-95 brightness-90' : 'hover:brightness-110'}`}
+            title="اضغط مطولاً لمدة 3 ثواني لتفعيل الطوارئ"
+          >
+            <span className="rotate-90 text-[10px] font-bold text-black/40 tracking-[0.2em] translate-x-0.5">SOS</span>
+          </button>
+
+        </div>
+      </div>
+
+      <div className="relative z-10 mt-10 flex items-center gap-2 text-sm text-zinc-500 bg-zinc-950/50 px-4 py-2 rounded-full border border-zinc-800">
+        <MousePointerClick className="h-4 w-4 text-orange-500 animate-bounce" />
+        اضغط مطولاً (3 ثواني) على الزر البرتقالي لتفعيل نداء الاستغاثة
+      </div>
+
+    </div>
+  );
+};
+
 export default function Dashboard() {
   const [status, setStatus] = useState<Status>("normal");
   const [scenario, setScenario] = useState<"normal" | "fire" | "combat" | "offline">("normal");
@@ -261,6 +408,15 @@ export default function Dashboard() {
         </div>
       </header>
 
+      <BraceletSimulator onSOS={handleSOS} active={sosActive} />
+
+      {/* SECTION 2: Operations Center */}
+      <div className="mb-4 flex items-center gap-2 text-zinc-500">
+        <div className="h-px flex-1 bg-zinc-800"></div>
+        <span className="text-sm font-mono tracking-widest uppercase">غرفة العمليات المركزية</span>
+        <div className="h-px flex-1 bg-zinc-800"></div>
+      </div>
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 relative z-10">
         
         {/* Left Column: Officer Profile & Controls */}
@@ -327,7 +483,7 @@ export default function Dashboard() {
                 </Button>
                 <Button 
                   variant={scenario === "fire" ? "default" : "outline"}
-                  className={`w-full ${scenario === "fire" ? "bg-orange-600 hover:bg-orange-700" : ""}`}
+                  className={`w-full ${scenario === "fire" ? "bg-yellow-600 hover:bg-yellow-700" : ""}`}
                   onClick={() => setScenario("fire")}
                 >
                   حريق
