@@ -153,28 +153,37 @@ const VitalsChart = ({ data, color }: { data: any[], color: string }) => (
   </div>
 );
 
-const BraceletSimulator = ({ onSOS, active }: { onSOS: () => void, active: boolean }) => {
+interface BraceletSimulatorProps {
+  onSOS: () => void;
+  active: boolean;
+  scenario: "normal" | "fire" | "combat" | "offline";
+  setScenario: (s: "normal" | "fire" | "combat" | "offline") => void;
+  vitals: Vitals;
+  env: Environment;
+  onReset: () => void;
+}
+
+const BraceletSimulator = ({ onSOS, active, scenario, setScenario, vitals, env, onReset }: BraceletSimulatorProps) => {
   const [progress, setProgress] = useState(0);
   const [isPressing, setIsPressing] = useState(false);
   const intervalRef = useRef<NodeJS.Timeout | null>(null);
 
   const startPress = () => {
-    if (active) return; // Already active, no need to press again
+    if (active) return;
     setIsPressing(true);
     setProgress(0);
     
-    // Clear any existing interval just in case
     if (intervalRef.current) clearInterval(intervalRef.current);
 
     intervalRef.current = setInterval(() => {
       setProgress((prev) => {
         if (prev >= 100) {
           if (intervalRef.current) clearInterval(intervalRef.current);
-          onSOS(); // Trigger SOS
-          setIsPressing(false); // Reset press state
+          onSOS();
+          setIsPressing(false);
           return 100;
         }
-        return prev + 4; // Increments to reach 100 in ~3 seconds (4% every 120ms * 25 steps = 3000ms = 3s)
+        return prev + 4;
       });
     }, 120);
   };
@@ -195,100 +204,237 @@ const BraceletSimulator = ({ onSOS, active }: { onSOS: () => void, active: boole
     };
   }, []);
 
+  const getScreenContent = () => {
+    if (active) {
+      return (
+        <div className="absolute inset-0 bg-red-600 flex flex-col items-center justify-center animate-pulse">
+          <ShieldAlert className="h-12 w-12 text-white mb-2" />
+          <span className="text-2xl font-black text-white tracking-tighter">SOS</span>
+          <span className="text-xs font-bold text-white/80 mt-1">SENT</span>
+        </div>
+      );
+    }
+    
+    if (isPressing) {
+      return (
+        <div className="absolute inset-0 bg-zinc-900 flex flex-col items-center justify-center z-20">
+          <div className="w-20 h-20 relative flex items-center justify-center">
+            <svg className="w-full h-full transform -rotate-90">
+              <circle cx="40" cy="40" r="36" fill="transparent" stroke="#333" strokeWidth="8" />
+              <circle 
+                cx="40" cy="40" r="36" 
+                fill="transparent" 
+                stroke="#ef4444" 
+                strokeWidth="8" 
+                strokeDasharray="226" 
+                strokeDashoffset={226 - (226 * progress) / 100}
+                strokeLinecap="round"
+              />
+            </svg>
+            <span className="absolute text-xl font-bold text-red-500">{Math.ceil((100 - progress) / 33)}s</span>
+          </div>
+          <span className="text-xs font-bold text-red-500 mt-2 animate-pulse">HOLD SOS</span>
+        </div>
+      );
+    }
+
+    if (scenario === "offline") {
+      return (
+        <div className="absolute inset-0 bg-zinc-900 flex flex-col items-center justify-center">
+          <WifiOff className="h-10 w-10 text-zinc-600 mb-2" />
+          <span className="text-lg font-bold text-zinc-500">لا إشارة</span>
+          <span className="text-xs text-zinc-600 mt-1">NO SIGNAL</span>
+          <div className="absolute bottom-4 left-0 right-0 flex justify-center">
+            <div className="flex gap-1">
+              {[1,2,3,4].map(i => (
+                <div key={i} className="w-1 h-3 bg-zinc-700 rounded-full" />
+              ))}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (scenario === "fire") {
+      return (
+        <div className="absolute inset-0 bg-gradient-to-b from-orange-900 to-red-900 flex flex-col items-center justify-center">
+          <Flame className="h-10 w-10 text-orange-400 animate-pulse mb-2" />
+          <span className="text-lg font-bold text-orange-300">تحذير حراري</span>
+          <div className="flex items-center gap-2 mt-2 text-xs font-mono">
+            <Thermometer className="h-3 w-3 text-red-400" />
+            <span className="text-red-300 font-bold">{env.temp}°C</span>
+          </div>
+          <div className="flex items-center gap-2 mt-1 text-xs font-mono text-orange-300">
+            <Heart className="h-3 w-3 text-red-400 animate-pulse" />
+            <span>{vitals.bpm} BPM</span>
+          </div>
+        </div>
+      );
+    }
+
+    if (scenario === "combat") {
+      return (
+        <div className="absolute inset-0 bg-gradient-to-b from-yellow-900 to-amber-900 flex flex-col items-center justify-center">
+          <ShieldAlert className="h-10 w-10 text-yellow-400 animate-bounce mb-2" />
+          <span className="text-lg font-bold text-yellow-300">تنبيه أمني</span>
+          <div className="flex items-center gap-2 mt-2 text-xs font-mono">
+            <Volume2 className="h-3 w-3 text-yellow-400" />
+            <span className="text-yellow-300 font-bold">{env.noise} dB</span>
+          </div>
+          <div className="flex items-center gap-2 mt-1 text-xs font-mono text-yellow-300">
+            <Heart className="h-3 w-3 text-red-400 animate-pulse" />
+            <span>{vitals.bpm} BPM</span>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <>
+        <div className="absolute inset-0 bg-emerald-900/10" />
+        <div className="relative z-10 flex flex-col items-center space-y-2">
+          <div className="text-5xl font-mono font-bold text-white tracking-widest drop-shadow-[0_0_10px_rgba(255,255,255,0.3)]">
+            {new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false })}
+          </div>
+          <div className="flex items-center gap-4 text-xs font-mono text-zinc-400 mt-2">
+            <div className="flex items-center gap-1">
+              <Heart className="h-3 w-3 text-rose-500 animate-pulse" />
+              <span>{vitals.bpm}</span>
+            </div>
+            <div className="flex items-center gap-1">
+              <Activity className="h-3 w-3 text-emerald-500" />
+              <span>NORMAL</span>
+            </div>
+          </div>
+        </div>
+      </>
+    );
+  };
+
+  const getScreenBorderClass = () => {
+    if (active) return "animate-pulse border-red-900/50";
+    if (scenario === "fire") return "border-orange-600/50";
+    if (scenario === "combat") return "border-yellow-600/50";
+    if (scenario === "offline") return "border-zinc-700/50";
+    return "";
+  };
+
   return (
-    <div className="w-full py-12 flex flex-col items-center justify-center bg-zinc-900/30 rounded-2xl border border-zinc-800/50 mb-10 relative overflow-hidden group">
+    <div className="w-full py-8 flex flex-col items-center justify-center bg-zinc-900/30 rounded-2xl border border-zinc-800/50 mb-10 relative overflow-hidden group">
       
       <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-zinc-800/20 via-transparent to-transparent opacity-50" />
       
-
-      {/* Watch Container */}
-      <div className="relative z-10 transform scale-110 transition-transform duration-500 hover:scale-115">
+      <div className="relative z-10 flex flex-col lg:flex-row items-center gap-12 w-full px-8">
         
-        {/* Strap Top */}
-        <div className="absolute -top-16 left-1/2 -translate-x-1/2 w-32 h-24 bg-[#4a5d3f] rounded-t-[40px] shadow-inner -z-10" />
-        
-        {/* Strap Bottom */}
-        <div className="absolute -bottom-16 left-1/2 -translate-x-1/2 w-32 h-24 bg-[#4a5d3f] rounded-b-[40px] shadow-inner -z-10" />
-
-        {/* Watch Body */}
-        <div className="w-[180px] h-[220px] bg-[#5e6e48] rounded-[36px] p-4 shadow-[0_20px_60px_-10px_rgba(0,0,0,0.8)] relative flex flex-col items-center justify-center border-b-4 border-black/20">
-          
-          {/* Highlight/Reflection */}
-          <div className="absolute top-4 left-4 right-4 h-1/3 bg-gradient-to-b from-white/10 to-transparent rounded-t-[24px] pointer-events-none" />
-
-          {/* Screen */}
-          <div className={`w-full h-full bg-black rounded-[24px] overflow-hidden relative border-4 border-black/30 shadow-inner flex flex-col items-center justify-center transition-colors duration-300 ${active ? "animate-pulse border-red-900/50" : ""}`}>
-            
-            {/* Screen Content - Active SOS */}
-            {active ? (
-              <div className="absolute inset-0 bg-red-600 flex flex-col items-center justify-center animate-pulse">
-                <ShieldAlert className="h-12 w-12 text-white mb-2" />
-                <span className="text-2xl font-black text-white tracking-tighter">SOS</span>
-                <span className="text-xs font-bold text-white/80 mt-1">SENT</span>
-              </div>
-            ) : isPressing ? (
-              /* Screen Content - Pressing */
-              <div className="absolute inset-0 bg-zinc-900 flex flex-col items-center justify-center z-20">
-                 <div className="w-20 h-20 relative flex items-center justify-center">
-                    <svg className="w-full h-full transform -rotate-90">
-                      <circle cx="40" cy="40" r="36" fill="transparent" stroke="#333" strokeWidth="8" />
-                      <circle 
-                        cx="40" cy="40" r="36" 
-                        fill="transparent" 
-                        stroke="#ef4444" 
-                        strokeWidth="8" 
-                        strokeDasharray="226" 
-                        strokeDashoffset={226 - (226 * progress) / 100}
-                        strokeLinecap="round"
-                      />
-                    </svg>
-                    <span className="absolute text-xl font-bold text-red-500">{Math.ceil((100 - progress) / 33)}s</span>
-                 </div>
-                 <span className="text-xs font-bold text-red-500 mt-2 animate-pulse">HOLD SOS</span>
-              </div>
-            ) : (
-              /* Screen Content - Normal */
-              <>
-                <div className="absolute inset-0 bg-emerald-900/10" />
-                <div className="relative z-10 flex flex-col items-center space-y-2">
-                  <div className="text-5xl font-mono font-bold text-white tracking-widest drop-shadow-[0_0_10px_rgba(255,255,255,0.3)]">
-                    10:42
-                  </div>
-                  <div className="flex items-center gap-4 text-xs font-mono text-zinc-400 mt-2">
-                     <div className="flex items-center gap-1">
-                        <Heart className="h-3 w-3 text-rose-500 animate-pulse" />
-                        <span>75</span>
-                     </div>
-                     <div className="flex items-center gap-1">
-                        <Activity className="h-3 w-3 text-emerald-500" />
-                        <span>NORMAL</span>
-                     </div>
-                  </div>
-                </div>
-              </>
-            )}
-            
+        {/* Scenario Controls - Left Side */}
+        <div className="flex flex-col gap-4 lg:w-1/4">
+          <h3 className="text-lg font-display text-zinc-300 flex items-center gap-2 mb-2">
+            <Zap className="h-5 w-5 text-yellow-500" />
+            محاكاة السيناريوهات
+          </h3>
+          <div className="grid grid-cols-2 gap-2">
+            <Button 
+              variant={scenario === "normal" ? "default" : "outline"} 
+              className={`w-full ${scenario === "normal" ? "bg-emerald-600 hover:bg-emerald-700" : ""}`}
+              onClick={onReset}
+              data-testid="btn-scenario-normal"
+            >
+              <Activity className="h-4 w-4 ml-1" />
+              طبيعي
+            </Button>
+            <Button 
+              variant={scenario === "offline" ? "default" : "outline"}
+              className={`w-full ${scenario === "offline" ? "bg-zinc-600 hover:bg-zinc-700" : ""}`}
+              onClick={() => setScenario("offline")}
+              data-testid="btn-scenario-offline"
+            >
+              <WifiOff className="h-4 w-4 ml-1" />
+              فقدان إشارة
+            </Button>
+            <Button 
+              variant={scenario === "fire" ? "default" : "outline"}
+              className={`w-full ${scenario === "fire" ? "bg-orange-600 hover:bg-orange-700" : ""}`}
+              onClick={() => setScenario("fire")}
+              data-testid="btn-scenario-fire"
+            >
+              <Flame className="h-4 w-4 ml-1" />
+              حريق
+            </Button>
+            <Button 
+              variant={scenario === "combat" ? "default" : "outline"}
+              className={`w-full ${scenario === "combat" ? "bg-yellow-600 hover:bg-yellow-700" : ""}`}
+              onClick={() => setScenario("combat")}
+              data-testid="btn-scenario-combat"
+            >
+              <ShieldAlert className="h-4 w-4 ml-1" />
+              اشتباك
+            </Button>
           </div>
-
-          {/* SOS Button */}
-          <button 
-            onMouseDown={startPress}
-            onMouseUp={endPress}
-            onMouseLeave={endPress}
-            onTouchStart={startPress}
-            onTouchEnd={endPress}
-            className={`absolute -right-3 top-1/2 -translate-y-1/2 w-6 h-24 bg-[#e85d34] rounded-r-lg shadow-lg border-l border-black/20 flex items-center justify-center transition-all cursor-pointer ${isPressing ? 'scale-95 brightness-90' : 'hover:brightness-110'}`}
-            title="اضغط مطولاً لمدة 3 ثواني لتفعيل الطوارئ"
-          >
-            <span className="rotate-90 text-[10px] font-bold text-black/40 tracking-[0.2em] translate-x-0.5">SOS</span>
-          </button>
-
+          <p className="text-xs text-zinc-500 text-center mt-2">
+            اختر سيناريو لمحاكاة حالة السوار
+          </p>
         </div>
-      </div>
 
-      <div className="relative z-10 mt-10 flex items-center gap-2 text-sm text-zinc-500 bg-zinc-950/50 px-4 py-2 rounded-full border border-zinc-800">
-        <MousePointerClick className="h-4 w-4 text-orange-500 animate-bounce" />
-        اضغط مطولاً (3 ثواني) على الزر البرتقالي لتفعيل نداء الاستغاثة
+        {/* Watch Container - Center */}
+        <div className="relative transform scale-100 lg:scale-110 transition-transform duration-500 hover:scale-105 lg:hover:scale-115">
+          
+          <div className="absolute -top-16 left-1/2 -translate-x-1/2 w-32 h-24 bg-[#4a5d3f] rounded-t-[40px] shadow-inner -z-10" />
+          <div className="absolute -bottom-16 left-1/2 -translate-x-1/2 w-32 h-24 bg-[#4a5d3f] rounded-b-[40px] shadow-inner -z-10" />
+
+          <div className="w-[180px] h-[220px] bg-[#5e6e48] rounded-[36px] p-4 shadow-[0_20px_60px_-10px_rgba(0,0,0,0.8)] relative flex flex-col items-center justify-center border-b-4 border-black/20">
+            
+            <div className="absolute top-4 left-4 right-4 h-1/3 bg-gradient-to-b from-white/10 to-transparent rounded-t-[24px] pointer-events-none" />
+
+            <div className={`w-full h-full bg-black rounded-[24px] overflow-hidden relative border-4 border-black/30 shadow-inner flex flex-col items-center justify-center transition-colors duration-300 ${getScreenBorderClass()}`}>
+              {getScreenContent()}
+            </div>
+
+            <button 
+              onMouseDown={startPress}
+              onMouseUp={endPress}
+              onMouseLeave={endPress}
+              onTouchStart={startPress}
+              onTouchEnd={endPress}
+              className={`absolute -right-3 top-1/2 -translate-y-1/2 w-6 h-24 bg-[#e85d34] rounded-r-lg shadow-lg border-l border-black/20 flex items-center justify-center transition-all cursor-pointer ${isPressing ? 'scale-95 brightness-90' : 'hover:brightness-110'}`}
+              title="اضغط مطولاً لمدة 3 ثواني لتفعيل الطوارئ"
+              data-testid="btn-sos-bracelet"
+            >
+              <span className="rotate-90 text-[10px] font-bold text-black/40 tracking-[0.2em] translate-x-0.5">SOS</span>
+            </button>
+
+          </div>
+        </div>
+
+        {/* Status Info - Right Side */}
+        <div className="flex flex-col gap-4 lg:w-1/4">
+          <h3 className="text-lg font-display text-zinc-300 flex items-center gap-2 mb-2">
+            <Activity className="h-5 w-5 text-primary" />
+            حالة السوار الحالية
+          </h3>
+          <div className="bg-zinc-900/50 rounded-lg p-4 border border-zinc-800 space-y-3">
+            <div className="flex justify-between items-center">
+              <span className="text-zinc-400 text-sm">نبضات القلب</span>
+              <span className={`font-mono font-bold ${vitals.bpm > 110 ? 'text-red-500' : 'text-white'}`}>{vitals.bpm} bpm</span>
+            </div>
+            <div className="flex justify-between items-center">
+              <span className="text-zinc-400 text-sm">درجة الجسم</span>
+              <span className="font-mono font-bold text-white">{vitals.temp}°C</span>
+            </div>
+            <div className="flex justify-between items-center">
+              <span className="text-zinc-400 text-sm">الحرارة المحيطة</span>
+              <span className={`font-mono font-bold ${env.temp > 45 ? 'text-orange-500' : 'text-white'}`}>{env.temp}°C</span>
+            </div>
+            <div className="flex justify-between items-center">
+              <span className="text-zinc-400 text-sm">مستوى الضجيج</span>
+              <span className={`font-mono font-bold ${env.noise > 80 ? 'text-yellow-500' : 'text-white'}`}>{env.noise} dB</span>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 text-sm text-zinc-500 bg-zinc-950/50 px-3 py-2 rounded-full border border-zinc-800">
+            <MousePointerClick className="h-4 w-4 text-orange-500" />
+            اضغط مطولاً (3 ث) على SOS
+          </div>
+        </div>
+
       </div>
 
     </div>
@@ -487,7 +633,15 @@ export default function Dashboard() {
         </div>
       </header>
 
-      <BraceletSimulator onSOS={handleSOS} active={sosActive} />
+      <BraceletSimulator 
+        onSOS={handleSOS} 
+        active={sosActive} 
+        scenario={scenario}
+        setScenario={setScenario}
+        vitals={vitals}
+        env={env}
+        onReset={resetSimulation}
+      />
 
       {/* SECTION 2: Operations Center */}
       <div className="mb-4 flex items-center gap-2 text-zinc-500">
@@ -540,52 +694,30 @@ export default function Dashboard() {
           <Card className="glass-panel">
             <CardHeader className="pb-2">
               <CardTitle className="text-lg flex items-center gap-2">
-                <Zap className="h-5 w-5 text-yellow-500" />
-                محاكاة السيناريوهات
+                <Siren className="h-5 w-5 text-red-500" />
+                إجراءات الطوارئ
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
-              <div className="grid grid-cols-2 gap-2">
-                <Button 
-                  variant={scenario === "normal" ? "default" : "outline"} 
-                  className={`w-full ${scenario === "normal" ? "bg-emerald-600 hover:bg-emerald-700" : ""}`}
-                  onClick={resetSimulation}
-                >
-                  طبيعي
-                </Button>
-                <Button 
-                  variant={scenario === "offline" ? "default" : "outline"}
-                  className={`w-full ${scenario === "offline" ? "bg-zinc-600 hover:bg-zinc-700" : ""}`}
-                  onClick={() => setScenario("offline")}
-                >
-                  فقدان إشارة
-                </Button>
-                <Button 
-                  variant={scenario === "fire" ? "default" : "outline"}
-                  className={`w-full ${scenario === "fire" ? "bg-yellow-600 hover:bg-yellow-700" : ""}`}
-                  onClick={() => setScenario("fire")}
-                >
-                  حريق
-                </Button>
-                <Button 
-                  variant={scenario === "combat" ? "default" : "outline"}
-                  className={`w-full ${scenario === "combat" ? "bg-yellow-600 hover:bg-yellow-700" : ""}`}
-                  onClick={() => setScenario("combat")}
-                >
-                  اشتباك
-                </Button>
-              </div>
-
-              <Separator className="my-2 bg-zinc-800" />
-
               <Button 
                 variant="destructive" 
                 className={`w-full h-14 text-lg font-bold animate-in fade-in zoom-in duration-300 ${sosActive ? "animate-pulse ring-4 ring-red-500/20" : ""}`}
                 onClick={handleSOS}
+                data-testid="btn-sos-emergency"
               >
                 <Siren className="ml-2 h-6 w-6" />
                 تفعيل SOS للطوارئ
               </Button>
+              {sosActive && (
+                <div className="bg-red-950/30 border border-red-800 rounded-lg p-3 text-center">
+                  <p className="text-red-400 font-bold text-sm animate-pulse">
+                    نداء استغاثة نشط!
+                  </p>
+                  <p className="text-red-300/70 text-xs mt-1">
+                    تم إرسال الإحداثيات للمركز
+                  </p>
+                </div>
+              )}
             </CardContent>
           </Card>
         </div>
