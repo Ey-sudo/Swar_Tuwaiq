@@ -373,10 +373,6 @@ const BraceletSimulator = ({ onSOS, active, scenario, setScenario, vitals, env, 
 
         {/* Status Info - Right Side */}
         <div className="flex flex-col gap-4 lg:w-1/4 lg:mt-12">
-          <h3 className="text-lg font-display text-zinc-300 flex items-center gap-2 mb-2">
-            <Activity className="h-5 w-5 text-primary" />
-            حالة السوار الحالية
-          </h3>
           <div className="bg-zinc-900/50 rounded-lg p-4 border border-zinc-800 space-y-3">
             <div className="flex justify-between items-center">
               <span className="text-zinc-400 text-sm">نبضات القلب</span>
