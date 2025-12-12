@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { 
   Activity, 
   Heart, 
@@ -295,15 +296,76 @@ const BraceletSimulator = ({ onSOS, active }: { onSOS: () => void, active: boole
 };
 
 export default function Dashboard() {
+  const queryClient = useQueryClient();
   const [status, setStatus] = useState<Status>("normal");
   const [scenario, setScenario] = useState<"normal" | "fire" | "combat" | "offline">("normal");
   const [sosActive, setSosActive] = useState(false);
-  const [logs, setLogs] = useState<Log[]>([]);
   
   const [vitals, setVitals] = useState<Vitals>({ bpm: 75, temp: 37.0, bpSys: 120, bpDia: 80 });
   const [env, setEnv] = useState<Environment>({ temp: 32, noise: 45, lat: 24.7136, lng: 46.6753 });
-  
   const [history, setHistory] = useState<{bpm: any[], noise: any[]}>({ bpm: [], noise: [] });
+
+  // Fetch officer data
+  const { data: officer } = useQuery<any>({
+    queryKey: ["/api/officers/badge/TWQ-8842"],
+    refetchInterval: 5000, // Refresh every 5 seconds
+  });
+
+  // Fetch event logs
+  const { data: logs = [] } = useQuery<any[]>({
+    queryKey: ["/api/logs"],
+    queryFn: async () => {
+      const response = await fetch("/api/logs?limit=10");
+      if (!response.ok) throw new Error("Failed to fetch logs");
+      return response.json();
+    },
+    refetchInterval: 3000,
+  });
+
+  // Create event log mutation
+  const createLogMutation = useMutation({
+    mutationFn: async (logData: { officerId: string; message: string; type: string }) => {
+      const response = await fetch("/api/logs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(logData),
+      });
+      if (!response.ok) throw new Error("Failed to create log");
+      return response.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/logs"] });
+    },
+  });
+
+  // Create SOS alert mutation
+  const createSosAlertMutation = useMutation({
+    mutationFn: async (alertData: any) => {
+      const response = await fetch("/api/sos", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(alertData),
+      });
+      if (!response.ok) throw new Error("Failed to create SOS alert");
+      return response.json();
+    },
+  });
+
+  // Update officer status mutation
+  const updateStatusMutation = useMutation({
+    mutationFn: async ({ id, status }: { id: string; status: string }) => {
+      const response = await fetch(`/api/officers/${id}/status`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      if (!response.ok) throw new Error("Failed to update status");
+      return response.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/officers/badge/TWQ-8842"] });
+    },
+  });
 
   // Simulation Loop
   useEffect(() => {
@@ -333,38 +395,59 @@ export default function Dashboard() {
         noise: [...prev.noise.slice(-20), { value: newEnv.noise }]
       }));
 
-      // Auto-Logs Analysis
-      if (currentStatus === "warning" && Math.random() > 0.8) {
+      // Auto-Logs Analysis - Save to database
+      if (officer && currentStatus === "warning" && Math.random() > 0.8) {
         addLog("ارتفاع في المؤشرات الحيوية - يرجى التحقق", "warning");
       }
-      if (scenario === "fire" && newEnv.temp > 45 && Math.random() > 0.9) {
+      if (officer && scenario === "fire" && newEnv.temp > 45 && Math.random() > 0.9) {
         addLog("تحذير حراري: درجة الحرارة المحيطة مرتفعة جداً", "warning");
       }
-      if (scenario === "combat" && newEnv.noise > 80 && Math.random() > 0.9) {
+      if (officer && scenario === "combat" && newEnv.noise > 80 && Math.random() > 0.9) {
         addLog("رصد ضجيج عالي (احتمالية إطلاق نار)", "warning");
       }
 
     }, 1000);
 
     return () => clearInterval(interval);
-  }, [scenario, sosActive]);
+  }, [scenario, sosActive, officer]);
+
+  // Update officer status when simulation status changes
+  useEffect(() => {
+    if (officer && status !== officer.status) {
+      updateStatusMutation.mutate({ id: officer.id, status });
+    }
+  }, [status, officer]);
 
   const addLog = (message: string, type: Status) => {
-    const time = new Date().toLocaleTimeString('ar-SA');
-    setLogs(prev => [{ id: Date.now(), time, message, type }, ...prev].slice(0, 10));
+    if (!officer) return;
+    createLogMutation.mutate({
+      officerId: officer.id,
+      message,
+      type,
+    });
   };
 
   const handleSOS = () => {
     setSosActive(true);
     setStatus("critical");
     addLog("تم تفعيل نداء الاستغاثة SOS يدوياً من قبل العنصر!", "critical");
+    
+    // Save SOS alert to database
+    if (officer) {
+      createSosAlertMutation.mutate({
+        officerId: officer.id,
+        latitude: env.lat.toString(),
+        longitude: env.lng.toString(),
+        heartRate: vitals.bpm,
+        bodyTemp: vitals.temp.toString(),
+      });
+    }
   };
 
   const resetSimulation = () => {
     setSosActive(false);
     setScenario("normal");
     setStatus("normal");
-    setLogs([]);
     addLog("تم إعادة تعيين النظام - الوضع الطبيعي", "normal");
   };
 
@@ -654,7 +737,7 @@ export default function Dashboard() {
             <CardContent className="flex-1 overflow-y-auto p-0 scrollbar-thin scrollbar-thumb-zinc-700 scrollbar-track-transparent">
               <div className="flex flex-col">
                 <AnimatePresence initial={false}>
-                  {logs.map((log) => (
+                  {logs.map((log: any) => (
                     <motion.div
                       key={log.id}
                       initial={{ opacity: 0, x: 20 }}
@@ -663,7 +746,9 @@ export default function Dashboard() {
                       className={`p-3 border-b border-zinc-800/50 text-sm ${log.type === 'critical' ? 'bg-red-950/20 border-l-2 border-l-red-500' : log.type === 'warning' ? 'bg-yellow-950/10 border-l-2 border-l-yellow-500' : ''}`}
                     >
                       <div className="flex justify-between mb-1">
-                        <span className={`text-xs font-mono opacity-70 ${log.type === 'critical' ? 'text-red-400' : 'text-zinc-400'}`}>{log.time}</span>
+                        <span className={`text-xs font-mono opacity-70 ${log.type === 'critical' ? 'text-red-400' : 'text-zinc-400'}`}>
+                          {new Date(log.timestamp).toLocaleTimeString('ar-SA')}
+                        </span>
                       </div>
                       <p className={log.type === 'critical' ? 'text-red-200 font-medium' : 'text-zinc-300'}>
                         {log.message}
