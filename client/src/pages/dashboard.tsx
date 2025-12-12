@@ -199,10 +199,6 @@ const BraceletSimulator = ({ onSOS, active }: { onSOS: () => void, active: boole
       
       <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-zinc-800/20 via-transparent to-transparent opacity-50" />
       
-      <h2 className="relative z-10 text-xl font-display mb-10 text-zinc-400 flex items-center gap-2">
-        <Radio className="h-5 w-5" />
-        محاكاة الجهاز الميداني (منظور رجل الأمن)
-      </h2>
 
       {/* Watch Container */}
       <div className="relative z-10 transform scale-110 transition-transform duration-500 hover:scale-115">
