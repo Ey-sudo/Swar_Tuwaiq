@@ -372,7 +372,7 @@ const BraceletSimulator = ({ onSOS, active, scenario, setScenario, vitals, env, 
         </div>
 
         {/* Status Info - Right Side */}
-        <div className="flex flex-col gap-4 lg:w-1/4">
+        <div className="flex flex-col gap-4 lg:w-1/4 lg:mt-12">
           <h3 className="text-lg font-display text-zinc-300 flex items-center gap-2 mb-2">
             <Activity className="h-5 w-5 text-primary" />
             حالة السوار الحالية
