@@ -238,84 +238,50 @@ const BraceletSimulator = ({ onSOS, active, scenario, setScenario, vitals, env, 
       );
     }
 
-    if (scenario === "offline") {
-      return (
-        <div className="absolute inset-0 bg-zinc-900 flex flex-col items-center justify-center">
-          <WifiOff className="h-10 w-10 text-zinc-600 mb-2" />
-          <span className="text-lg font-bold text-zinc-500">لا إشارة</span>
-          <span className="text-xs text-zinc-600 mt-1">NO SIGNAL</span>
-          <div className="absolute bottom-4 left-0 right-0 flex justify-center">
-            <div className="flex gap-1">
-              {[1,2,3,4].map(i => (
-                <div key={i} className="w-1 h-3 bg-zinc-700 rounded-full" />
-              ))}
-            </div>
-          </div>
-        </div>
-      );
-    }
-
-    if (scenario === "fire") {
-      return (
-        <div className="absolute inset-0 bg-gradient-to-b from-orange-900 to-red-900 flex flex-col items-center justify-center">
-          <Flame className="h-10 w-10 text-orange-400 animate-pulse mb-2" />
-          <span className="text-lg font-bold text-orange-300">تحذير حراري</span>
-          <div className="flex items-center gap-2 mt-2 text-xs font-mono">
-            <Thermometer className="h-3 w-3 text-red-400" />
-            <span className="text-red-300 font-bold">{env.temp}°C</span>
-          </div>
-          <div className="flex items-center gap-2 mt-1 text-xs font-mono text-orange-300">
-            <Heart className="h-3 w-3 text-red-400 animate-pulse" />
-            <span>{vitals.bpm} BPM</span>
-          </div>
-        </div>
-      );
-    }
-
-    if (scenario === "combat") {
-      return (
-        <div className="absolute inset-0 bg-gradient-to-b from-yellow-900 to-amber-900 flex flex-col items-center justify-center">
-          <ShieldAlert className="h-10 w-10 text-yellow-400 animate-bounce mb-2" />
-          <span className="text-lg font-bold text-yellow-300">تنبيه أمني</span>
-          <div className="flex items-center gap-2 mt-2 text-xs font-mono">
-            <Volume2 className="h-3 w-3 text-yellow-400" />
-            <span className="text-yellow-300 font-bold">{env.noise} dB</span>
-          </div>
-          <div className="flex items-center gap-2 mt-1 text-xs font-mono text-yellow-300">
-            <Heart className="h-3 w-3 text-red-400 animate-pulse" />
-            <span>{vitals.bpm} BPM</span>
-          </div>
-        </div>
-      );
-    }
-
+    // Simple rugged digital display - doesn't change with scenarios
+    // Water/dust resistant, practical military-grade display
+    const isOffline = scenario === "offline";
+    
     return (
-      <>
-        <div className="absolute inset-0 bg-emerald-900/10" />
-        <div className="relative z-10 flex flex-col items-center space-y-2">
-          <div className="text-5xl font-mono font-bold text-white tracking-widest drop-shadow-[0_0_10px_rgba(255,255,255,0.3)]">
-            {new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false })}
+      <div className="absolute inset-0 bg-black flex flex-col items-center justify-center font-mono">
+        {/* Time - Large Digital Display */}
+        <div className={`text-4xl font-bold tracking-[0.2em] ${isOffline ? 'text-zinc-600' : 'text-lime-400'}`} style={{ fontFamily: 'JetBrains Mono, monospace' }}>
+          {new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false })}
+        </div>
+        
+        {/* Vitals Row */}
+        <div className={`flex items-center gap-6 mt-3 text-sm ${isOffline ? 'text-zinc-600' : 'text-lime-400/80'}`}>
+          <div className="flex items-center gap-1">
+            <span className="text-[10px] opacity-60">HR</span>
+            <span className="font-bold">{isOffline ? '--' : vitals.bpm}</span>
           </div>
-          <div className="flex items-center gap-4 text-xs font-mono text-zinc-400 mt-2">
-            <div className="flex items-center gap-1">
-              <Heart className="h-3 w-3 text-rose-500 animate-pulse" />
-              <span>{vitals.bpm}</span>
-            </div>
-            <div className="flex items-center gap-1">
-              <Activity className="h-3 w-3 text-emerald-500" />
-              <span>NORMAL</span>
-            </div>
+          <div className="flex items-center gap-1">
+            <span className="text-[10px] opacity-60">T</span>
+            <span className="font-bold">{isOffline ? '--' : vitals.temp.toFixed(1)}</span>
           </div>
         </div>
-      </>
+
+        {/* Status Indicator */}
+        <div className={`mt-3 text-[10px] tracking-widest ${isOffline ? 'text-zinc-600' : 'text-lime-400/60'}`}>
+          {isOffline ? '-- NO SIGNAL --' : 'TWQ-8842'}
+        </div>
+        
+        {/* Signal Bars */}
+        <div className="absolute bottom-3 right-3 flex gap-0.5">
+          {[1,2,3,4].map(i => (
+            <div 
+              key={i} 
+              className={`w-1 rounded-sm ${isOffline ? 'bg-zinc-700' : 'bg-lime-400/60'}`}
+              style={{ height: `${i * 3}px` }}
+            />
+          ))}
+        </div>
+      </div>
     );
   };
 
   const getScreenBorderClass = () => {
     if (active) return "animate-pulse border-red-900/50";
-    if (scenario === "fire") return "border-orange-600/50";
-    if (scenario === "combat") return "border-yellow-600/50";
-    if (scenario === "offline") return "border-zinc-700/50";
     return "";
   };
 
