@@ -1,0 +1,535 @@
+import { useState, useEffect } from "react";
+import { 
+  Activity, 
+  Heart, 
+  Thermometer, 
+  MapPin, 
+  Volume2, 
+  ShieldAlert, 
+  Radio, 
+  User, 
+  Flame, 
+  Skull, 
+  Phone, 
+  WifiOff, 
+  Siren,
+  Ambulance,
+  ShieldCheck,
+  Zap
+} from "lucide-react";
+import { motion, AnimatePresence } from "framer-motion";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Progress } from "@/components/ui/progress";
+import { Badge } from "@/components/ui/badge";
+import { Area, AreaChart, ResponsiveContainer, XAxis, YAxis, Tooltip } from "recharts";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Separator } from "@/components/ui/separator";
+import tacticalMap from "@assets/generated_images/dark_tactical_digital_map_interface.png";
+
+// --- Types ---
+type Status = "normal" | "warning" | "critical" | "offline";
+
+interface Vitals {
+  bpm: number;
+  temp: number;
+  bpSys: number;
+  bpDia: number;
+}
+
+interface Environment {
+  temp: number;
+  noise: number; // dB
+  lat: number;
+  lng: number;
+}
+
+interface Log {
+  id: number;
+  time: string;
+  message: string;
+  type: Status;
+}
+
+// --- Mock Data Generators ---
+
+const generateVitals = (status: Status, baseVitals: Vitals): Vitals => {
+  if (status === "offline") return { bpm: 0, temp: 0, bpSys: 0, bpDia: 0 };
+  
+  const noise = () => (Math.random() - 0.5) * 5;
+  
+  let bpm = baseVitals.bpm + noise();
+  let temp = baseVitals.temp + (Math.random() - 0.5) * 0.2;
+  let bpSys = baseVitals.bpSys + noise();
+  let bpDia = baseVitals.bpDia + noise();
+
+  if (status === "warning") {
+    bpm += 20;
+    bpSys += 15;
+    temp += 0.5;
+  } else if (status === "critical") {
+    bpm += 50;
+    bpSys += 30;
+    temp += 1.0;
+  }
+
+  return {
+    bpm: Math.round(bpm),
+    temp: Number(temp.toFixed(1)),
+    bpSys: Math.round(bpSys),
+    bpDia: Math.round(bpDia),
+  };
+};
+
+const generateEnv = (status: Status, baseEnv: Environment, scenario: string): Environment => {
+  if (status === "offline") return baseEnv;
+
+  let temp = baseEnv.temp + (Math.random() - 0.5) * 0.5;
+  let noise = baseEnv.noise + (Math.random() - 0.5) * 2;
+
+  if (scenario === "fire") {
+    temp += 15 + Math.random() * 5; // Rising temp
+    noise += 10;
+  } else if (scenario === "combat") {
+    noise += 40 + Math.random() * 20; // Gunshots/shouting
+    // Heart rate spikes handled in vitals
+  }
+
+  return {
+    ...baseEnv,
+    temp: Number(temp.toFixed(1)),
+    noise: Math.round(noise),
+  };
+};
+
+// --- Components ---
+
+const StatusBadge = ({ status }: { status: Status }) => {
+  const styles = {
+    normal: "bg-emerald-500/20 text-emerald-400 border-emerald-500/50",
+    warning: "bg-yellow-500/20 text-yellow-400 border-yellow-500/50 animate-pulse",
+    critical: "bg-red-500/20 text-red-400 border-red-500/50 status-pulse-red",
+    offline: "bg-gray-500/20 text-gray-400 border-gray-500/50",
+  };
+
+  const labels = {
+    normal: "متصل - آمن",
+    warning: "تنبيه - مراقبة",
+    critical: "طوارئ SOS",
+    offline: "غير متصل",
+  };
+
+  return (
+    <div className={`px-4 py-1.5 rounded-full border font-bold tracking-wider text-sm flex items-center gap-2 ${styles[status]}`}>
+      <span className={`w-2 h-2 rounded-full ${status === 'critical' ? 'animate-ping bg-current' : 'bg-current'}`} />
+      {labels[status]}
+    </div>
+  );
+};
+
+const VitalsChart = ({ data, color }: { data: any[], color: string }) => (
+  <div className="h-[60px] w-full mt-2">
+    <ResponsiveContainer width="100%" height="100%">
+      <AreaChart data={data}>
+        <defs>
+          <linearGradient id={`gradient-${color}`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="5%" stopColor={color} stopOpacity={0.3}/>
+            <stop offset="95%" stopColor={color} stopOpacity={0}/>
+          </linearGradient>
+        </defs>
+        <Area 
+          type="monotone" 
+          dataKey="value" 
+          stroke={color} 
+          fillOpacity={1} 
+          fill={`url(#gradient-${color})`} 
+          strokeWidth={2}
+          isAnimationActive={false}
+        />
+      </AreaChart>
+    </ResponsiveContainer>
+  </div>
+);
+
+export default function Dashboard() {
+  const [status, setStatus] = useState<Status>("normal");
+  const [scenario, setScenario] = useState<"normal" | "fire" | "combat" | "offline">("normal");
+  const [sosActive, setSosActive] = useState(false);
+  const [logs, setLogs] = useState<Log[]>([]);
+  
+  const [vitals, setVitals] = useState<Vitals>({ bpm: 75, temp: 37.0, bpSys: 120, bpDia: 80 });
+  const [env, setEnv] = useState<Environment>({ temp: 32, noise: 45, lat: 24.7136, lng: 46.6753 });
+  
+  const [history, setHistory] = useState<{bpm: any[], noise: any[]}>({ bpm: [], noise: [] });
+
+  // Simulation Loop
+  useEffect(() => {
+    const interval = setInterval(() => {
+      // Determine effective status based on scenario and SOS
+      let currentStatus: Status = "normal";
+      
+      if (scenario === "offline") currentStatus = "offline";
+      else if (sosActive) currentStatus = "critical";
+      else if (scenario === "fire" || scenario === "combat") currentStatus = "warning"; // Scenario starts as warning unless SOS pressed
+      
+      // Auto-escalate logic for scenarios if not SOS yet
+      if (!sosActive && scenario === "fire" && env.temp > 50) currentStatus = "warning"; // Simplified logic
+      
+      setStatus(currentStatus);
+
+      // Generate Data
+      const newVitals = generateVitals(currentStatus, { bpm: 75, temp: 37.0, bpSys: 120, bpDia: 80 });
+      const newEnv = generateEnv(currentStatus, { temp: 32, noise: 45, lat: 24.7136, lng: 46.6753 }, scenario);
+      
+      setVitals(newVitals);
+      setEnv(newEnv);
+
+      // Update History
+      setHistory(prev => ({
+        bpm: [...prev.bpm.slice(-20), { value: newVitals.bpm }],
+        noise: [...prev.noise.slice(-20), { value: newEnv.noise }]
+      }));
+
+      // Auto-Logs Analysis
+      if (currentStatus === "warning" && Math.random() > 0.8) {
+        addLog("ارتفاع في المؤشرات الحيوية - يرجى التحقق", "warning");
+      }
+      if (scenario === "fire" && newEnv.temp > 45 && Math.random() > 0.9) {
+        addLog("تحذير حراري: درجة الحرارة المحيطة مرتفعة جداً", "warning");
+      }
+      if (scenario === "combat" && newEnv.noise > 80 && Math.random() > 0.9) {
+        addLog("رصد ضجيج عالي (احتمالية إطلاق نار)", "warning");
+      }
+
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, [scenario, sosActive]);
+
+  const addLog = (message: string, type: Status) => {
+    const time = new Date().toLocaleTimeString('ar-SA');
+    setLogs(prev => [{ id: Date.now(), time, message, type }, ...prev].slice(0, 10));
+  };
+
+  const handleSOS = () => {
+    setSosActive(true);
+    setStatus("critical");
+    addLog("تم تفعيل نداء الاستغاثة SOS يدوياً من قبل العنصر!", "critical");
+  };
+
+  const resetSimulation = () => {
+    setSosActive(false);
+    setScenario("normal");
+    setStatus("normal");
+    setLogs([]);
+    addLog("تم إعادة تعيين النظام - الوضع الطبيعي", "normal");
+  };
+
+  const getRecommendation = () => {
+    if (status === "offline") return { text: "فقدان الاتصال. تحقق من آخر موقع معروف.", icon: <WifiOff className="h-5 w-5" />, color: "text-gray-400" };
+    if (sosActive) return { text: "خطر داهم! مطلوب دعم أمني وطبي عاجل للموقع فوراً.", icon: <Siren className="h-5 w-5 animate-pulse" />, color: "text-red-500 font-bold" };
+    if (scenario === "fire") return { text: "اشتباه حريق. إبلاغ الدفاع المدني وتوجيه العنصر للمخرج.", icon: <Flame className="h-5 w-5" />, color: "text-orange-500" };
+    if (scenario === "combat") return { text: "اشتباه اشتباك. توجيه دوريات مساندة للموقع.", icon: <ShieldAlert className="h-5 w-5" />, color: "text-yellow-500" };
+    return { text: "الحالة مستقرة. استمرار المراقبة الروتينية.", icon: <ShieldCheck className="h-5 w-5" />, color: "text-emerald-500" };
+  };
+
+  const rec = getRecommendation();
+
+  return (
+    <div className="min-h-screen bg-background text-foreground p-4 md:p-6 font-sans bg-grid-pattern relative overflow-hidden" dir="rtl">
+      
+      {/* Header */}
+      <header className="flex justify-between items-center mb-8 glass-panel p-4 rounded-xl relative z-10">
+        <div className="flex items-center gap-4">
+          <div className="h-12 w-12 bg-primary/20 rounded-lg flex items-center justify-center border border-primary/30">
+            <Radio className="h-6 w-6 text-primary animate-pulse" />
+          </div>
+          <div>
+            <h1 className="text-2xl font-bold font-display tracking-wider">سوار طويق</h1>
+            <p className="text-sm text-muted-foreground font-mono">نظام المراقبة والتحكم الميداني v1.0</p>
+          </div>
+        </div>
+        
+        <div className="flex items-center gap-6">
+          <div className="text-left hidden md:block">
+            <div className="text-xs text-muted-foreground font-mono">توقيت النظام</div>
+            <div className="text-xl font-mono font-bold tracking-widest">
+              {new Date().toLocaleTimeString('en-US', { hour12: false })}
+            </div>
+          </div>
+          <StatusBadge status={status} />
+        </div>
+      </header>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 relative z-10">
+        
+        {/* Left Column: Officer Profile & Controls */}
+        <div className="lg:col-span-3 space-y-6">
+          <Card className="glass-panel border-l-4 border-l-primary">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-lg flex items-center gap-2">
+                <User className="h-5 w-5 text-primary" />
+                بيانات العنصر
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="flex flex-col items-center py-4">
+                <div className="w-24 h-24 rounded-full bg-zinc-800 border-2 border-zinc-700 flex items-center justify-center mb-3 relative">
+                  <User className="h-10 w-10 text-zinc-400" />
+                  <div className={`absolute bottom-0 right-0 w-4 h-4 rounded-full border-2 border-background ${status === 'offline' ? 'bg-gray-500' : 'bg-green-500'}`} />
+                </div>
+                <h3 className="text-xl font-bold">الرقيب: فهد السالم</h3>
+                <p className="text-sm text-muted-foreground font-mono">ID: TWQ-8842</p>
+                <Badge variant="outline" className="mt-2 bg-zinc-900/50">وحدة التدخل السريع</Badge>
+              </div>
+              
+              <Separator className="my-4 bg-zinc-800" />
+              
+              <div className="space-y-3 font-mono text-sm">
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">فصيلة الدم</span>
+                  <span>O+</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">العمر</span>
+                  <span>34 سنة</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">تاريخ الخدمة</span>
+                  <span>8 سنوات</span>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card className="glass-panel">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-lg flex items-center gap-2">
+                <Zap className="h-5 w-5 text-yellow-500" />
+                محاكاة السيناريوهات
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="grid grid-cols-2 gap-2">
+                <Button 
+                  variant={scenario === "normal" ? "default" : "outline"} 
+                  className={`w-full ${scenario === "normal" ? "bg-emerald-600 hover:bg-emerald-700" : ""}`}
+                  onClick={resetSimulation}
+                >
+                  طبيعي
+                </Button>
+                <Button 
+                  variant={scenario === "offline" ? "default" : "outline"}
+                  className={`w-full ${scenario === "offline" ? "bg-zinc-600 hover:bg-zinc-700" : ""}`}
+                  onClick={() => setScenario("offline")}
+                >
+                  فقدان إشارة
+                </Button>
+                <Button 
+                  variant={scenario === "fire" ? "default" : "outline"}
+                  className={`w-full ${scenario === "fire" ? "bg-orange-600 hover:bg-orange-700" : ""}`}
+                  onClick={() => setScenario("fire")}
+                >
+                  حريق
+                </Button>
+                <Button 
+                  variant={scenario === "combat" ? "default" : "outline"}
+                  className={`w-full ${scenario === "combat" ? "bg-yellow-600 hover:bg-yellow-700" : ""}`}
+                  onClick={() => setScenario("combat")}
+                >
+                  اشتباك
+                </Button>
+              </div>
+
+              <Separator className="my-2 bg-zinc-800" />
+
+              <Button 
+                variant="destructive" 
+                className={`w-full h-14 text-lg font-bold animate-in fade-in zoom-in duration-300 ${sosActive ? "animate-pulse ring-4 ring-red-500/20" : ""}`}
+                onClick={handleSOS}
+              >
+                <Siren className="ml-2 h-6 w-6" />
+                تفعيل SOS للطوارئ
+              </Button>
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Middle Column: Vitals & Environment */}
+        <div className="lg:col-span-6 space-y-6">
+          
+          {/* Recommendation Banner */}
+          <motion.div 
+            initial={false}
+            animate={{ backgroundColor: sosActive ? "rgba(239, 68, 68, 0.1)" : "rgba(16, 185, 129, 0.05)" }}
+            className="rounded-xl border border-zinc-800 p-4 flex items-center justify-between glass-panel"
+          >
+            <div className="flex items-center gap-3">
+              <div className={`p-2 rounded-full bg-zinc-900 border border-zinc-700 ${rec.color}`}>
+                {rec.icon}
+              </div>
+              <div>
+                <h4 className="text-xs text-muted-foreground font-bold uppercase tracking-wider mb-1">توصية النظام الآلية</h4>
+                <p className={`text-lg font-medium ${rec.color}`}>{rec.text}</p>
+              </div>
+            </div>
+            {sosActive && (
+              <Button size="sm" className="bg-red-600 hover:bg-red-700 animate-pulse text-white font-bold">
+                إرسال الدعم فوراً
+              </Button>
+            )}
+          </motion.div>
+
+          {/* Vitals Grid */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <Card className="bg-zinc-900/50 border-zinc-800 relative overflow-hidden group">
+              <CardContent className="p-4">
+                <div className="flex justify-between items-start mb-2">
+                  <div className="flex items-center gap-2 text-muted-foreground">
+                    <Heart className="h-4 w-4 text-rose-500" />
+                    <span className="text-xs font-bold">نبضات القلب</span>
+                  </div>
+                  <span className={`text-2xl font-mono font-bold ${vitals.bpm > 110 ? 'text-red-500 animate-pulse' : 'text-white'}`}>
+                    {vitals.bpm} <span className="text-xs text-muted-foreground font-sans">bpm</span>
+                  </span>
+                </div>
+                <VitalsChart data={history.bpm} color="#f43f5e" />
+              </CardContent>
+            </Card>
+
+            <Card className="bg-zinc-900/50 border-zinc-800">
+              <CardContent className="p-4">
+                <div className="flex justify-between items-start mb-4">
+                  <div className="flex items-center gap-2 text-muted-foreground">
+                    <Thermometer className="h-4 w-4 text-orange-500" />
+                    <span className="text-xs font-bold">حرارة الجسم</span>
+                  </div>
+                  <span className={`text-2xl font-mono font-bold ${vitals.temp > 38 ? 'text-orange-500' : 'text-white'}`}>
+                    {vitals.temp} <span className="text-xs text-muted-foreground font-sans">°C</span>
+                  </span>
+                </div>
+                <Progress value={(vitals.temp - 35) * 20} className="h-2 bg-zinc-800" />
+                <p className="text-xs text-muted-foreground mt-2 text-left">المعدل الطبيعي: 36.5 - 37.5</p>
+              </CardContent>
+            </Card>
+
+            <Card className="bg-zinc-900/50 border-zinc-800">
+              <CardContent className="p-4">
+                <div className="flex justify-between items-start mb-4">
+                  <div className="flex items-center gap-2 text-muted-foreground">
+                    <Activity className="h-4 w-4 text-blue-500" />
+                    <span className="text-xs font-bold">ضغط الدم</span>
+                  </div>
+                  <span className={`text-2xl font-mono font-bold ${vitals.bpSys > 140 ? 'text-red-500' : 'text-white'}`}>
+                    {vitals.bpSys}/{vitals.bpDia}
+                  </span>
+                </div>
+                <div className="space-y-1">
+                  <div className="flex justify-between text-xs text-muted-foreground">
+                    <span>SYS</span>
+                    <span className={vitals.bpSys > 140 ? "text-red-400" : ""}>{vitals.bpSys} mmHg</span>
+                  </div>
+                  <Progress value={(vitals.bpSys / 180) * 100} className="h-1.5 bg-zinc-800" />
+                  <div className="flex justify-between text-xs text-muted-foreground mt-2">
+                    <span>DIA</span>
+                    <span className={vitals.bpDia > 90 ? "text-red-400" : ""}>{vitals.bpDia} mmHg</span>
+                  </div>
+                  <Progress value={(vitals.bpDia / 120) * 100} className="h-1.5 bg-zinc-800" />
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Environmental Panel */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+             <Card className="bg-zinc-900/50 border-zinc-800">
+               <CardHeader className="pb-2 pt-4 px-4">
+                 <CardTitle className="text-sm font-medium text-muted-foreground flex items-center gap-2">
+                   <Flame className="h-4 w-4 text-orange-500" />
+                   البيئة المحيطة
+                 </CardTitle>
+               </CardHeader>
+               <CardContent className="p-4 pt-0 space-y-4">
+                 <div className="flex justify-between items-center">
+                   <span className="text-sm">حرارة الجو</span>
+                   <span className={`text-xl font-mono font-bold ${env.temp > 45 ? 'text-red-500' : ''}`}>
+                     {env.temp}°C
+                   </span>
+                 </div>
+                 <div className="flex justify-between items-center">
+                   <span className="text-sm">مستوى الضجيج</span>
+                   <span className={`text-xl font-mono font-bold ${env.noise > 85 ? 'text-red-500 animate-pulse' : ''}`}>
+                     {env.noise} dB
+                   </span>
+                 </div>
+                 <VitalsChart data={history.noise} color={env.noise > 80 ? "#ef4444" : "#eab308"} />
+               </CardContent>
+             </Card>
+
+             <Card className="bg-zinc-900/50 border-zinc-800 relative overflow-hidden">
+                <div 
+                  className="absolute inset-0 bg-cover bg-center opacity-40 hover:opacity-50 transition-opacity duration-500 mix-blend-luminosity"
+                  style={{ backgroundImage: `url(${tacticalMap})` }}
+                ></div>
+                <div className="absolute inset-0 bg-gradient-to-t from-background via-transparent to-transparent"></div>
+                <CardContent className="p-4 relative z-10 h-full flex flex-col justify-end">
+                  <div className="flex items-center gap-2 mb-2">
+                    <MapPin className="h-5 w-5 text-primary" />
+                    <span className="font-bold">الموقع الحالي</span>
+                  </div>
+                  <div className="font-mono text-xs text-muted-foreground space-y-1">
+                    <div>LAT: {env.lat} N</div>
+                    <div>LNG: {env.lng} E</div>
+                    <div className="text-emerald-500 flex items-center gap-1 mt-2">
+                      <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                      إشارة GPS قوية
+                    </div>
+                  </div>
+                </CardContent>
+             </Card>
+          </div>
+        </div>
+
+        {/* Right Column: Live Logs */}
+        <div className="lg:col-span-3">
+          <Card className="h-full glass-panel flex flex-col">
+            <CardHeader className="pb-2 border-b border-zinc-800">
+              <CardTitle className="text-lg flex items-center gap-2">
+                <Activity className="h-5 w-5 text-primary" />
+                سجل العمليات
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="flex-1 overflow-y-auto p-0 scrollbar-thin scrollbar-thumb-zinc-700 scrollbar-track-transparent">
+              <div className="flex flex-col">
+                <AnimatePresence initial={false}>
+                  {logs.map((log) => (
+                    <motion.div
+                      key={log.id}
+                      initial={{ opacity: 0, x: 20 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      exit={{ opacity: 0 }}
+                      className={`p-3 border-b border-zinc-800/50 text-sm ${log.type === 'critical' ? 'bg-red-950/20 border-l-2 border-l-red-500' : log.type === 'warning' ? 'bg-yellow-950/10 border-l-2 border-l-yellow-500' : ''}`}
+                    >
+                      <div className="flex justify-between mb-1">
+                        <span className={`text-xs font-mono opacity-70 ${log.type === 'critical' ? 'text-red-400' : 'text-zinc-400'}`}>{log.time}</span>
+                      </div>
+                      <p className={log.type === 'critical' ? 'text-red-200 font-medium' : 'text-zinc-300'}>
+                        {log.message}
+                      </p>
+                    </motion.div>
+                  ))}
+                  {logs.length === 0 && (
+                    <div className="p-8 text-center text-muted-foreground text-sm">
+                      لا توجد تنبيهات نشطة حالياً
+                    </div>
+                  )}
+                </AnimatePresence>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+      </div>
+    </div>
+  );
+}
