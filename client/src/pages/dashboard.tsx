@@ -657,35 +657,6 @@ export default function Dashboard() {
             </CardContent>
           </Card>
 
-          <Card className="glass-panel">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-lg flex items-center gap-2">
-                <Siren className="h-5 w-5 text-red-500" />
-                إجراءات الطوارئ
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <Button 
-                variant="destructive" 
-                className={`w-full h-14 text-lg font-bold animate-in fade-in zoom-in duration-300 ${sosActive ? "animate-pulse ring-4 ring-red-500/20" : ""}`}
-                onClick={handleSOS}
-                data-testid="btn-sos-emergency"
-              >
-                <Siren className="ml-2 h-6 w-6" />
-                تفعيل SOS للطوارئ
-              </Button>
-              {sosActive && (
-                <div className="bg-red-950/30 border border-red-800 rounded-lg p-3 text-center">
-                  <p className="text-red-400 font-bold text-sm animate-pulse">
-                    نداء استغاثة نشط!
-                  </p>
-                  <p className="text-red-300/70 text-xs mt-1">
-                    تم إرسال الإحداثيات للمركز
-                  </p>
-                </div>
-              )}
-            </CardContent>
-          </Card>
         </div>
 
         {/* Middle Column: Vitals & Environment */}
